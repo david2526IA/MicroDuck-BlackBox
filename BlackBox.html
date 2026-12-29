@@ -1,0 +1,261 @@
+<!doctype html><html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file: blob:; script-src 'self' file: 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>MicroDuck BlackBox</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1160px;padding:24px;background:#101519;color:#f3f6f7;font:15px/1.5 system-ui;--mint:#63e8bd;--orange:#ffaf62}
+header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:20px;border-bottom:1px solid #334048}strong{font-size:20px;letter-spacing:-.7px}b,em{color:var(--mint);font-style:normal}
+button,select,.btn{font:600 14px system-ui;color:inherit;cursor:pointer;background:#29353c;border:1px solid #405057;padding:10px 14px;border-radius:8px}
+button:hover,.btn:hover{border-color:var(--mint)}.main{background:var(--mint);color:#082d23}h1{font-size:clamp(26px,4vw,39px);letter-spacing:-1.4px;margin:18px 0 2px}h2{font-size:17px;margin:0}p,small,summary{color:#afbec6}p{margin:6px 0 15px}
+section,article,details{background:#192126;border:1px solid #303d44;border-radius:14px;padding:18px;min-width:0}
+.grid,.stats{display:grid;grid-template-columns:2fr 1fr;gap:14px;margin:14px 0}.stats{grid-template-columns:repeat(4,1fr)}article{padding:12px 16px}article span{display:block;font:600 23px/1.5 monospace}
+canvas,input{width:100%;cursor:pointer;accent-color:var(--mint)}canvas{height:245px;display:block;margin:10px 0 0}
+#status,#error,.amber{color:var(--orange)}#status{font:600 12px monospace;letter-spacing:1px}#rank button,#events button{display:block;text-align:left;width:100%;margin-top:7px;font:14px monospace}#rank button{background:linear-gradient(90deg,#234d45 var(--w),#202d33 var(--w))}#rank span{float:right}#rank .active{border-color:var(--mint)}
+#events{max-height:174px;overflow:auto}#events button.selected{border-color:var(--orange)}#events button{white-space:normal;overflow-wrap:anywhere}
+code{overflow-wrap:anywhere;color:var(--mint)}summary{cursor:pointer}#time{font:16px monospace}footer{margin-top:15px;color:#90a4ae;font-size:13px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}body{padding:12px}section{padding:12px}article span{font-size:19px}}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
+#duck,.screen{height:clamp(245px,27vw,350px);width:100%;margin:12px 0;border-radius:10px;background:radial-gradient(ellipse at 50% 40%,#38505c,#10181e);position:relative}
+#duck{touch-action:none;cursor:grab}video{width:100%;height:100%;object-fit:contain;background:#0d1418;border-radius:10px}
+#cover:not([hidden]){display:grid;place-items:center;position:absolute;inset:0;background:#10181e;color:#b9c9d0;border-radius:10px}
+#offset{width:98px;background:#10181e;color:white;border:1px solid #536571;border-radius:5px;padding:7px;cursor:text}
+.pair button,.pair select{padding:7px 10px}.pair small{display:block;margin:6px 0}.pair section{padding:14px}
+#transport{padding:12px 16px}#transport input{margin:8px 0}
+@media(max-width:800px){.pair{grid-template-columns:1fr}.pair section{padding:10px}}
+</style>
+<header><strong><svg width="35" height="27" viewBox="0 0 36 28" aria-hidden="true"><path fill="#63e8bd" d="M1 12l10 3h7a8 8 0 1 1 12-3v6q-2 10-16 9Q2 26 1 12"/><circle cx="26" cy="6" r="1.7"/><path fill="#ffaf62" d="M30 8h6l-6 4"/></svg> MicroDuck <em>BlackBox</em></strong>
+<nav><button id="demo">Demo</button><button id="open" class="main">Abrir registro</button><input hidden type="file" id="file" accept=".jsonl,.ndjson,.log,.json,.txt"></nav></header>
+<h1>Revisión de marcha</h1><div id="status"></div><div id="error" role="alert"></div>
+<div class="stats" id="stats"></div>
+<div class="pair"><section><div class="row"><h2>Modelo 3D</h2><nav><select id="pose" aria-label="Pose 3D"><option value="joints">Medición</option><option value="targets">Objetivo</option></select><button id="reset">Centrar</button></nav></div>
+<canvas id="duck" aria-label="MicroDuck en 3D, arrastra para girar"></canvas><small id="imu"></small><small>Arrastra para girar · Rueda para acercar</small></section>
+<section><div class="row"><h2>Vídeo local</h2><nav><button id="remove">Quitar</button><button id="addVideo">Abrir vídeo</button><input id="videoFile" type="file" accept="video/*" hidden></nav></div>
+<div class="screen"><video muted playsinline preload="auto" id="movie"></video><div id="cover">Sin vídeo</div></div>
+<small id="videoNote"></small><div class="row"><label>Desfase (s) <input type="number" step="0.01" value="0" id="offset"></label><button id="align">Alinear vídeo</button></div>
+<div id="trim" hidden><small>Busca en el vídeo el gesto seleccionado en el registro.</small><input type="range" min="0" step=".001" id="vt" aria-label="Instante del vídeo"><nav><button id="prev">−40 ms</button><button id="next">+40 ms</button><button id="match" class="main">Vincular</button><button id="cancel">Cancelar</button></nav></div></section></div>
+<section id="transport"><input type="range" min="0" value="0" id="seek" aria-label="Muestra">
+<div class="row"><nav><button id="play">▶ Reproducir</button><select id="speed" aria-label="Velocidad"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option></select></nav><span id="time"></span></div>
+<div class="row"><nav><button id="back">−1 muestra</button><button id="forward">+1 muestra</button></nav><label><input id="all" type="checkbox" style="width:auto"> Toda la sesión</label></div></section>
+<div class="grid"><section><div class="row"><h2>Seguimiento articular</h2><select id="joint" aria-label="Articulación"></select></div>
+<p><b>━ Medición</b>　<span class="amber">┄ Objetivo</span>　·　Grados</p>
+<canvas id="chart" aria-label="Ángulo medido y objetivo frente al tiempo"></canvas>
+<p id="reading"></p><h2>Eventos del registro</h2><div id="events"></div>
+<p><label for="session">Explorar toda la sesión · <span id="cursor"></span></label></p>
+<input id="session" type="range" min="0" value="0"></section>
+<section><h2>Mayor desviación previa</h2><p id="window"></p><div id="rank"></div><p id="note"></p>
+<button id="save" class="main">Descargar recorte JSONL</button></section></div>
+<details><summary>Cómo grabar la primera sesión y leer los resultados</summary>
+<p>En la terminal del MicroDuck con robotctl, ejecuta <code>robotctl monitor --json --hz 50 &gt; marcha.jsonl</code>. Detén la captura con Ctrl+C. Copia el archivo al ordenador y ábrelo aquí. También puedes arrastrarlo a esta ventana.</p>
+<p>Elige un evento para ver los tres segundos anteriores y los dos posteriores. El ranking usa el máximo error absoluto antes del evento. Un pico puede deberse al movimiento normal. No demuestra una avería. Los huecos se calculan respecto al intervalo mediano de la sesión.</p>
+<p>Abre primero el registro y después el vídeo. Pausa en un gesto reconocible del modelo medido, pulsa Alinear vídeo, busca ese gesto en la película y pulsa Vincular. El ajuste es constante. Comprueba otro gesto al final. Para revisar el registro completo marca Toda la sesión.</p>
+<p>El modelo usa la gravedad para estimar la inclinación. No reconstruye la posición ni el rumbo. La demo muestra una secuencia sintética.</p>
+<p>El recorte incluye tiempo relativo, ángulos, objetivos, gravedad válida, indicadores de seguridad, marca sintética si corresponde y contadores de control disponibles. El vídeo y el desfase quedan fuera. Revísalo antes de compartirlo.</p></details>
+<footer>Procesamiento local · Sin conexión al robot · Proyecto independiente · v0.3.0 · Modelo de Pollen Robotics adaptado · CC BY-NC-SA 4.0</footer>
+<script>
+const names='left_hip_yaw left_hip_roll left_hip_pitch left_knee left_ankle neck_pitch head_pitch head_yaw head_roll mouth right_hip_yaw right_hip_roll right_hip_pitch right_knee right_ankle'.split(' ')
+const deg=180/Math.PI, finite=Number.isFinite
+function parse(raw){
+ const rows=[],events=[]
+ let bad=0
+ for(const line of raw.split('\n')){
+  if(!line.trim())continue
+  let obj
+  try{obj=JSON.parse(line)}catch{bad++;continue}
+  const s=obj?.method==='robot.state'?obj.params:obj
+  if(!finite(s?.t)||s.t<0||![s.joints,s.targets].every(a=>Array.isArray(a)&&a.length===15&&a.every(x=>finite(x)&&Math.abs(x)<1000))){bad++;continue}
+  const prev=rows.at(-1)
+  if(prev&&s.t<prev.t)throw Error('El tiempo retrocede. Abre una sesión por archivo.')
+  const safety={},loop={}
+  for(const key of ['fallen','picked_up','limp'])if(typeof s.safety?.[key]==='boolean')safety[key]=s.safety[key]
+  if(Number.isSafeInteger(s.loop?.missed)&&s.loop.missed>=0)loop.missed=s.loop.missed
+  if(finite(s.loop?.hz)&&s.loop.hz>=0)loop.hz=s.loop.hz
+  const g=s.safety?.gravity
+  if(Array.isArray(g)&&g.length===3&&g.every(finite)&&Math.hypot(...g)>.5&&Math.hypot(...g)<1.5)safety.gravity=g
+  const i=rows.length
+  for(const [key,label] of [['fallen','Caída'],['picked_up','En brazos'],['limp','Relajado']]){
+   if(safety[key]&&!prev?.safety[key])events.push({i,key,label:label+(prev?.safety[key]===false?'':' · ya activo')})
+  }
+  const delta=loop.missed-prev?.loop.missed
+  if(delta>0)events.push({i,label:'Control fuera de plazo ×'+delta})
+  rows.push({synthetic:s.synthetic===true||undefined,t:s.t,joints:s.joints,targets:s.targets,safety,loop})
+ }
+ if(rows.length<2||rows.at(-1).t===rows[0].t)throw Error('Se necesitan muestras de distintos tiempos con t, joints y targets de 15 valores. Líneas descartadas: '+bad)
+ const t0=rows[0].t
+ rows.forEach(r=>r.t-=t0)
+ const intervals=rows.slice(1).map((r,i)=>r.t-rows[i].t).filter(x=>x>0).sort((a,b)=>a-b)
+ const gap=intervals[Math.floor((intervals.length-1)/2)]*3
+ rows.forEach((r,i)=>{if(i&&r.t-rows[i-1].t>gap)events.push({i,label:'Hueco de '+(r.t-rows[i-1].t).toFixed(2)+' s'})})
+ events.sort((a,b)=>a.i-b.i)
+ return {rows,events,bad,gap}
+}
+function review(rows,i){
+ const t=rows[i].t
+ let start=i,end=i
+ while(start>0&&rows[start-1].t>=t-3)start--
+ while(end+1<rows.length&&rows[end+1].t<=t+2)end++
+ const ranking=names.map((name,j)=>{
+  let peak=-1,at
+  for(let k=start;k<i;k++){
+   const r=rows[k],v=Math.abs(r.joints[j]-r.targets[j])*deg
+   if(r.t<t&&v>peak){peak=v;at=k}
+  }
+  return {name,j,peak,at}
+ }).filter(x=>x.at!==undefined).sort((a,b)=>b.peak-a.peak)
+ return {start,end,ranking}
+}
+function clip(rows,start,end){
+ return rows.slice(start,end+1).map(r=>JSON.stringify({...r,t:+(r.t-rows[start].t).toFixed(9)})).join('\n')+'\n'
+}
+function example(){
+ return Array.from({length:601},(_,i)=>{
+  const t=i/50,w=Math.sin(t*7),bend=Math.cos(t*7),tilt=1.38*(Math.tanh((t-8)*5)-Math.tanh((t-9.65)*5))/2
+  const targets=[0,-.087,-.458+.17*w,.13*bend,.453-.12*w,.35,.35+.1*w,.52*Math.sin(2*t),.06*w,.18+.17*bend,0,.087,.458+.17*w,.13*bend,-.453-.12*w]
+  const joints=targets.map((x,j)=>x+.025*Math.cos(t*7+j)+(j===13?.39*Math.exp(-(((t-7.64)/.16)**2)):0))
+  const gravity=[Math.sin(tilt),0,-Math.cos(tilt)]
+  return JSON.stringify({method:'robot.state',params:{synthetic:true,t,targets,joints,safety:{gravity,fallen:t>=8&&t<10,limp:t>=8.1&&t<10,picked_up:false},loop:{hz:50,missed:t>=7.4?2:0}}})
+ }).join('\n')
+}
+</script>
+<script src="assets/three.min.js"></script><script src="assets/model.js"></script>
+<script>
+const $=id=>document.getElementById(id)
+</script><script src="replay.js"></script><script>
+let data,rows,focusIndex,start,end,pos,frame,synthetic
+names.forEach((name,j)=>$('joint').add(new Option(name,j)))
+function pause(){movie.pause();cancelAnimationFrame(frame);frame=null;$('play').textContent='▶ Reproducir'}
+function load(raw,isDemo=false){
+ pause()
+ data=parse(raw);rows=data.rows;synthetic=isDemo||rows.some(r=>r.synthetic)
+ $('session').max=rows.length-1
+ $('error').textContent=''
+ $('status').textContent=(synthetic?'DEMO · DATOS SINTÉTICOS':'ARCHIVO LOCAL')+' · '+data.bad+' LÍNEAS DESCARTADAS'
+ const falls=data.events.filter(e=>e.key==='fallen')
+ const stats=[['Duración',rows.at(-1).t.toFixed(2)+' s'],['Muestras',rows.length],['Episodios de caída',rows.some(r=>r.safety.fallen!==undefined)?falls.length:'—'],['Huecos',data.events.filter(e=>e.label.startsWith('Hueco')).length]]
+ $('stats').innerHTML=stats.map(([k,v])=>'<article><small>'+k+'</small><span>'+v+'</span></article>').join('')
+ const list=$('events');list.replaceChildren()
+ const events=[...data.events,{i:rows.length-1,label:'Fin de sesión'}]
+ for(const e of events){
+  const btn=document.createElement('button')
+  btn.textContent=rows[e.i].t.toFixed(2)+' s · '+e.label
+  btn.onclick=()=>select(e.i);btn.dataset.i=e.i;list.append(btn)
+ }
+ setMovie(isDemo)
+ $('all').checked=false
+ select((falls[0]||events[0]).i)
+}
+function select(i){
+ pause();focusIndex=i
+ $('session').value=i;$('cursor').textContent=rows[i].t.toFixed(2)+' s'
+ const info=review(rows,i);start=info.start;end=info.end
+ limits()
+ $('window').textContent=rows[start].t.toFixed(2)+' a '+rows[i].t.toFixed(2)+' s · Pico absoluto por articulación'
+ for(const el of $('events').children)el.classList.toggle('selected',+el.dataset.i===i)
+ const rank=$('rank');rank.replaceChildren()
+ for(const x of info.ranking.slice(0,7)){
+  const b=document.createElement('button')
+  b.style.setProperty('--w',100*x.peak/(info.ranking[0].peak||1)+'%')
+  b.innerHTML=x.name+'<span>'+x.peak.toFixed(1)+'°</span>'
+  b.dataset.j=x.j;b.onclick=()=>{pause();$('joint').value=x.j;show(x.at)}
+  rank.append(b)
+ }
+ const top=info.ranking[0]
+ if(top)$('joint').value=top.j
+ $('note').textContent=top?'Pico principal a '+(rows[i].t-rows[top.at].t).toFixed(2)+' s del evento. Pulsa una fila para ver su pico. La desviación por sí sola no identifica la causa.':'Sin muestras en los tres segundos anteriores.'
+ $('save').disabled=end===start
+ show(i)
+}
+function show(i){
+ pos=i;$('seek').value=i
+ if(aligning)finishAlign(false)
+ duck?.render(rows[i]);syncMovie(rows[i].t)
+ const r=rows[i],j=+$('joint').value
+ $('time').textContent=r.t.toFixed(2)+' s / '+rows.at(-1).t.toFixed(2)+' s'
+ $('reading').textContent='Medición '+(r.joints[j]*deg).toFixed(1)+'° · Objetivo '+(r.targets[j]*deg).toFixed(1)+'° · Error absoluto '+(Math.abs(r.joints[j]-r.targets[j])*deg).toFixed(1)+'°'+(r.safety.fallen?' · Caída':'')
+ for(const b of $('rank').children)b.classList.toggle('active',+b.dataset.j===j)
+ const canvas=$('chart'),ctx=canvas.getContext('2d'),w=canvas.clientWidth,d=devicePixelRatio
+ canvas.width=w*d;canvas.height=245*d;ctx.scale(d,d)
+ let max=5
+ for(let k=start;k<=end;k++)max=Math.max(max,Math.abs(rows[k].joints[j]*deg),Math.abs(rows[k].targets[j]*deg))
+ max=Math.ceil(max/5)*5
+ const a=rows[start].t,duration=rows[end].t-a||1
+ const X=k=>45+(w-73)*(rows[k].t-a)/duration,Y=v=>112-90*v/max
+ function line(x,y,u,v,c){ctx.strokeStyle=c;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke()}
+ ctx.fillStyle='#b7c8ce';ctx.font='11px monospace'
+ for(const v of [-max,-max/2,0,max/2,max]){
+  line(45,Y(v),w-28,Y(v),'#37454c');ctx.fillText(v+'°',0,Y(v)+4)
+ }
+ ctx.textAlign='center'
+ for(let n=0;n<=4;n++)ctx.fillText((a+duration*n/4).toFixed(2)+'s',45+(w-73)*n/4,228)
+ line(X(focusIndex),19,X(focusIndex),206,'#ff836c')
+ ctx.fillStyle='#ff9986';ctx.fillText('evento',X(focusIndex),12)
+ ctx.lineWidth=2
+ for(const [field,color] of [['targets','#ffaf62'],['joints','#63e8bd']]){
+  ctx.beginPath();ctx.strokeStyle=color;ctx.setLineDash(field==='targets'?[5,4]:[])
+  for(let k=start;k<=end;k++){
+   const r=rows[k]
+   ctx[k===start||r.t-rows[k-1].t>data.gap?'moveTo':'lineTo'](X(k),Y(r[field][j]*deg))
+  }ctx.stroke()
+ }
+ if(i<start||i>end)return
+ line(X(i),20,X(i),206,'#ffffff')
+ ctx.fillStyle='#63e8bd';ctx.beginPath();ctx.arc(X(i),Y(r.joints[j]*deg),5,0,Math.PI*2);ctx.fill()
+}
+$('session').oninput=e=>select(+e.target.value)
+$('chart').onclick=e=>{
+ pause()
+ const t=rows[start].t+(e.offsetX-45)/Math.max(1,e.target.clientWidth-73)*(rows[end].t-rows[start].t)
+ let k=start;while(k<end&&rows[k].t<t)k++;show(k)
+}
+function limits(){
+ $('seek').min=$('all').checked?0:start
+ $('seek').max=$('all').checked?rows.length-1:end
+}
+$('all').onchange=()=>{pause();limits();show(Math.max(+$('seek').min,Math.min(pos,+$('seek').max)))}
+$('back').onclick=()=>{pause();show(Math.max(+$('seek').min,pos-1))}
+$('forward').onclick=()=>{pause();show(Math.min(+$('seek').max,pos+1))}
+$('play').onclick=()=>{
+ const start=+$('seek').min,end=+$('seek').max
+ if(aligning)finishAlign(false)
+ if(frame){pause();show(pos);return}
+ if(pos===end||pos===focusIndex)show(start)
+ let last=performance.now(),t=rows[pos].t
+ $('play').textContent='Ⅱ Pausar'
+ function tick(now){
+  if(url&&!movie.error&&movie.seeking&&$('cover').hidden){
+   last=now;frame=requestAnimationFrame(tick);return
+  }
+  t+=Math.min(100,Math.max(0,now-last))*Number($('speed').value)/1000;last=now
+  let k=pos;while(k<end&&rows[k+1].t<=t)k++
+  if(k!==pos)show(k)
+  if(pos<end)frame=requestAnimationFrame(tick);else {pause();show(pos)}
+ }
+ frame=requestAnimationFrame(tick)
+}
+$('seek').oninput=e=>{pause();show(+e.target.value)}
+$('joint').onchange=()=>show(pos)
+window.onresize=()=>show(pos)
+$('save').onclick=()=>{
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([clip(rows,start,end)],{type:'application/x-ndjson'}))
+ link.download=(synthetic?'DEMO-':'')+'microduck-'+rows[focusIndex].t.toFixed(2)+'s.jsonl'
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000)
+}
+let request=0
+async function readFile(file){
+ if(!file)return
+ const id=++request
+ try{
+  if(file.size>64*1024*1024)throw Error('Máximo 64 MiB. Usa una captura más corta.')
+  const raw=await file.text()
+  if(id===request)load(raw)
+ }catch(e){if(id===request)$('error').textContent='Se mantiene la sesión anterior. '+e.message}
+}
+$('demo').onclick=()=>{request++;load(example(),true)}
+$('open').onclick=()=>$('file').click()
+$('file').onchange=e=>{readFile(e.target.files[0]);e.target.value=''}
+window.ondragover=e=>e.preventDefault()
+window.ondrop=e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f?.type.startsWith('video/')){pause();setMovie(f)}else readFile(f)}
+initReplay()
+$('demo').click()
+</script></html>
